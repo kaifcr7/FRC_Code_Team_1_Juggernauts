@@ -7,11 +7,8 @@ package frc.robot.subsystems;
 import org.photonvision.PhotonCamera;
 import org.photonvision.targeting.PhotonTrackedTarget;
 
-import edu.wpi.first.math.controller.PIDController;
-import edu.wpi.first.math.controller.SimpleMotorFeedforward;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
-import frc.robot.Constants.VisionConstants;
 
 /**
  * PhotonVision camera ("FrontCenter") that sees the reef AprilTags and turns the tag's
@@ -25,17 +22,13 @@ public class VisionSubsystem extends SubsystemBase
 {
     private final PhotonCamera camera;
     private PhotonTrackedTarget bestTarget;
-    private final PIDController strafePID;
-    private final SimpleMotorFeedforward strafeFeedforward;
+    private final StrafeController strafeController;
 
       
     public VisionSubsystem(String FrontCenter) {
         camera = new PhotonCamera(FrontCenter);
 
-        strafePID = new PIDController(VisionConstants.kP, VisionConstants.kI, VisionConstants.kD);
-        strafePID.setTolerance(VisionConstants.angleTolerance);
-
-        strafeFeedforward = new SimpleMotorFeedforward(VisionConstants.kS, VisionConstants.kV, VisionConstants.kA);
+        strafeController = new StrafeController();
 
     }
 
@@ -43,37 +36,30 @@ public class VisionSubsystem extends SubsystemBase
         return bestTarget != null;
     }
 
+    public boolean isAligned() {
+        return hasValidTarget() && strafeController.atSetpoint();
+    }
 
-    public double getStrafeSpeedWithOffset(double offsetMeters) { 
+
+    public double getStrafeSpeedWithOffset(double targetYawDegrees) { 
         var result = camera.getLatestResult();
         if (result.hasTargets()) {
             bestTarget = result.getBestTarget();
     
             double yawError = bestTarget.getYaw(); // Use angle instead of X position
-        // The "offsetMeters" argument is used here as a target ANGLE in degrees (the same units as
+        // The "targetYawDegrees" argument is used here as a target ANGLE in degrees (the same units as
         // yawError), despite its name. See docs/CODE_REVIEW.md, item 9.
-        double pidOutput = strafePID.calculate(yawError, offsetMeters);
-        double desiredVelocity = strafePID.getVelocityError();
-        double feedforwardOutput = strafeFeedforward.calculate(desiredVelocity);
-        double strafeSpeed = pidOutput + feedforwardOutput;
-
-        // Minimum speed: never command less than 0.1, so friction can't stop the robot short.
-        if (Math.abs(strafeSpeed) < 0.1) {
-            strafeSpeed = Math.signum(strafeSpeed) * 0.1;
-        }
+        double strafeSpeed = strafeController.calculate(yawError, targetYawDegrees);
 
         // These prints run every loop (50 times a second). Turn them off for competition to avoid
         // loop overruns (docs/CODE_REVIEW.md, item 10).
         // Debugging prints
-        System.out.println("Yaw Error: " + yawError);
-        System.out.println("PID Output: " + pidOutput);
-        System.out.println("Desired Velocity: " + desiredVelocity);
-        System.out.println("Feedforward Output: " + feedforwardOutput);
-        System.out.println("Final Strafe Speed: " + strafeSpeed);
+        SmartDashboard.putNumber("Vision/Yaw Error", yawError);
+        SmartDashboard.putNumber("Vision/Final Strafe Speed", strafeSpeed);
 
         return strafeSpeed;
     } else {
-        System.out.println("No target detected!");
+        SmartDashboard.putBoolean("Vision/Has Target", false);
     }
     return 0.0;
 }
